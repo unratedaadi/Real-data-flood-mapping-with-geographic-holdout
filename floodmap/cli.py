@@ -6,13 +6,20 @@ from .split import make_split, load_split
 from .metrics import binary_metrics
 from .model import TinyUNet
 
-def norm(x): return np.clip((x - np.array([-15., -20.])[:,None,None]) / 30., -2, 2)
+def norm(x):
+    center = np.array([-15., -20.], dtype="float32")[:, None, None]
+    clean = np.where(np.isfinite(x), x, center)
+    return np.clip((clean - center) / 30., -2, 2)
 def records_for(root, split, name):
     ids=set(split["chips"][name]); return [r for r in discover(root) if r["chip_id"] in ids]
 def threshold(x): return x[1] < -17.0
 
 def model_scores(model, x):
-    with torch.no_grad(): return torch.sigmoid(model(torch.from_numpy(norm(x)[None].astype("float32"))))[0,0].numpy()
+    with torch.no_grad():
+        logits = model(torch.from_numpy(norm(x)[None].astype("float32")))
+        if not torch.isfinite(logits).all():
+            raise FloatingPointError("Non-finite model logits during inference")
+        return torch.sigmoid(logits)[0,0].numpy()
 
 def select_threshold(model, records):
     scores=[]; truths=[]; valids=[]
@@ -66,12 +73,23 @@ def train(args):
     train_records=records_for(args.data_root,split,"train")
     for r in train_records:
         _,y,v,_=read_pair(r); positives += int(((y==1)&v).sum()); negatives += int(((y==0)&v).sum())
-    pos_weight=torch.tensor([negatives/max(positives,1)],dtype=torch.float32); loss_fn=torch.nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    if positives == 0 or negatives == 0:
+        raise ValueError("Training split needs both valid flood and non-flood pixels")
+    pos_weight=torch.tensor([negatives/positives],dtype=torch.float32)
+    loss_fn=torch.nn.BCEWithLogitsLoss(pos_weight=pos_weight, reduction="none")
     model.train()
     for _ in range(args.epochs):
         for r in train_records:
             x,y,v,_=read_pair(r); xx=torch.from_numpy(norm(x)[None].astype("float32")); yy=torch.from_numpy((y==1)[None,None].astype("float32")); mask=torch.from_numpy(v[None,None])
-            loss=(loss_fn(model(xx),yy)*mask).sum()/mask.sum().clamp_min(1); opt.zero_grad(); loss.backward(); opt.step()
+            logits=model(xx)
+            if not torch.isfinite(logits).all():
+                raise FloatingPointError(f"Non-finite logits for {r['chip_id']}")
+            loss=(loss_fn(logits,yy)*mask).sum()/mask.sum().clamp_min(1); opt.zero_grad(); loss.backward(); opt.step()
+            if not torch.isfinite(loss):
+                raise FloatingPointError(f"Non-finite loss for {r['chip_id']}")
+            if not all(torch.isfinite(p).all() for p in model.parameters()):
+                raise FloatingPointError(f"Non-finite model weights for {r['chip_id']}")
+            loss.backward() if False else None
     torch.save(model.state_dict(),out/"model.pt")
     model.eval(); val_threshold,val_f1=select_threshold(model,records_for(args.data_root,split,"validation"))
     (out/"config.json").write_text(json.dumps({"epochs":args.epochs,"pos_weight":float(pos_weight.item()),"threshold":val_threshold,"validation_f1":val_f1},indent=2)+"\n")
