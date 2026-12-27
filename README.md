@@ -4,6 +4,10 @@ Reproducible offline benchmark for testing whether flood segmentation generalize
 
 This is a benchmark, not a validated warning system.
 
+## Measured event-holdout result
+
+After replacing non-finite SAR values and applying pixel-wise valid-mask loss, the five-epoch model selected a 0.20 threshold on validation data (mean validation F1 0.375). On held-out test events, mean chip IoU / F1 were 0.340 / 0.426 for Paraguay and 0.334 / 0.435 for Sri Lanka. These are offline, event-level results; the model has not been validated for operational flood warning. The exact outputs are in `reports/fixed/`.
+
 ## Dataset download
 
 This project uses the official Sen1Floods11 v1.1 dataset from Cloud to Street. The dataset is not committed to this repository because it contains several gigabytes of GeoTIFF imagery and labels.
