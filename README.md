@@ -4,6 +4,26 @@ Reproducible offline benchmark for testing whether flood segmentation generalize
 
 This is a benchmark, not a validated warning system.
 
+## Dataset download
+
+This project uses the official Sen1Floods11 v1.1 dataset from Cloud to Street. The dataset is not committed to this repository because it contains several gigabytes of GeoTIFF imagery and labels.
+
+Read the full instructions in [`DATA.md`](DATA.md). With Google Cloud Storage tools installed, download it with:
+
+```bash
+mkdir -p data/sen1floods11
+gsutil -m rsync -r gs://sen1floods11/v1.1 data/sen1floods11
+```
+
+The benchmark needs the hand-labeled Sentinel-1 and label layers under:
+
+```text
+data/sen1floods11/v1.1/data/flood_events/HandLabeled/S1Hand/
+data/sen1floods11/v1.1/data/flood_events/HandLabeled/LabelHand/
+```
+
+Dataset documentation and citation information are provided in [`docs/data.md`](docs/data.md).
+
 ## Quick start
 
 ```bash
